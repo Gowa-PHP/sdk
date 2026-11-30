@@ -38,7 +38,8 @@ test('webhook event fluent routing dispatches matching event and prevents duplic
     expect($event->isMessage())->toBeTrue();
     expect($event->message())->toBeInstanceOf(IncomingMessage::class);
     expect($event['event'])->toBe(Event::Message);
-    expect($event['event_id'])->toBe('message:MSG_1');
+    expect($event['event_id'])->toBe('628123456789@s.whatsapp.net/message:MSG_1');
+    expect($event->deviceId)->toBe('628123456789@s.whatsapp.net');
     expect($event->toArray())->toHaveKeys(['event', 'event_id', 'data', 'raw']);
 
     $handledMessage = false;

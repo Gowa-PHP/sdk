@@ -104,7 +104,7 @@ test('parses live_location message event correctly', function () {
     $parsed = WebhookParser::parse($payload);
 
     expect($parsed['event'])->toBe(Event::Message);
-    expect($parsed['event_id'])->toBe('message:94D13237B4D7F33EE4A63228BBD79EC0');
+    expect($parsed['event_id'])->toBe('628123456789@s.whatsapp.net/message:94D13237B4D7F33EE4A63228BBD79EC0');
     expect($parsed['data'])->toBeInstanceOf(IncomingMessage::class);
 
     /** @var IncomingMessage $msg */
@@ -541,3 +541,63 @@ test('parses message with referral metadata from json string or array', function
     expect($msg6->isReferral())->toBeTrue()
         ->and($msg6->referral())->toBe(['ctwa_clid' => 'valid_json_assoc_456']);
 });
+
+test('event ids are scoped to the emitting slot so two devices in one group do not collide', function () {
+    $event = fn (string $session) => [
+        'event'      => 'message',
+        'device_id'  => '628111@s.whatsapp.net',
+        'session_id' => $session,
+        'payload'    => ['id' => 'GROUP_MSG', 'chat_id' => '120363@g.us', 'body' => 'oi'],
+    ];
+
+    $a = WebhookParser::parse($event('sales'));
+    $b = WebhookParser::parse($event('support'));
+
+    expect($a->eventId)->toBe('sales/message:GROUP_MSG')
+        ->and($b->eventId)->toBe('support/message:GROUP_MSG')
+        ->and($a->sessionId)->toBe('sales')
+        ->and($a->deviceId)->toBe('628111@s.whatsapp.net');
+});
+
+test('group read receipts from different participants get distinct event ids', function () {
+    $receipt = fn (string $from) => [
+        'event'   => 'message.ack',
+        'payload' => ['ids' => ['M1'], 'receipt_type' => 'read', 'chat_id' => '120363@g.us', 'from' => $from],
+    ];
+
+    expect(WebhookParser::parse($receipt('5511@s.whatsapp.net'))->eventId)->toBe('ack:M1:read:5511@s.whatsapp.net')
+        ->and(WebhookParser::parse($receipt('5522@s.whatsapp.net'))->eventId)->toBe('ack:M1:read:5522@s.whatsapp.net')
+        ->and(WebhookParser::parse($receipt('5511@s.whatsapp.net'))->ack()?->from)->toBe('5511@s.whatsapp.net');
+});
+
+test('played receipts are recognised', function (string $type) {
+    $ack = WebhookParser::parse([
+        'event'   => 'message.ack',
+        'payload' => ['ids' => ['M1'], 'receipt_type' => $type],
+    ])->ack();
+
+    expect($ack?->isPlayed())->toBeTrue()
+        ->and($ack?->isRead())->toBeFalse();
+})->with(['played', 'played-self']);
+
+test('message.deleted uses deleted_message_id for its event id', function () {
+    $parsed = WebhookParser::parse([
+        'event'   => 'message.deleted',
+        'payload' => ['deleted_message_id' => '3EB0C127', 'chat_id' => '5511@s.whatsapp.net'],
+    ]);
+
+    expect($parsed->eventId)->toBe('message.deleted:3EB0C127');
+});
+
+test('events added in GOWA 9.6 to 9.11 are recognised', function (string $name, Event $event, bool $device) {
+    $parsed = WebhookParser::parse(['event' => $name, 'session_id' => 'sales', 'payload' => []]);
+
+    expect($parsed->event)->toBe($event)
+        ->and($parsed->isDeviceEvent())->toBe($device);
+})->with([
+    ['presence', Event::Presence, false],
+    ['group.info', Event::GroupInfo, false],
+    ['device.logged_out', Event::DeviceLoggedOut, true],
+    ['device.temporary_ban', Event::DeviceTemporaryBan, true],
+    ['device.reachout_timelock', Event::DeviceReachoutTimelock, true],
+]);

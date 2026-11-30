@@ -41,11 +41,18 @@ final class WebhookParser
             eventId: $eventId,
             data: $parsedData,
             raw: $payload,
+            deviceId: self::nonEmptyString($payload['device_id'] ?? null),
+            sessionId: self::nonEmptyString($payload['session_id'] ?? null),
         );
     }
 
     /**
-     * Extract a stable deduplication ID for the webhook event
+     * Extract a stable deduplication ID for the webhook event.
+     *
+     * Message IDs are only unique per account: two devices in the same group
+     * receive the same message ID. When the envelope names the emitting slot
+     * (session_id, else device_id) the ID is scoped to it, so one device's
+     * event never deduplicates another's.
      *
      * @param array<string, mixed> $payload
      */
@@ -54,6 +61,22 @@ final class WebhookParser
         $event = (string) ($payload['event'] ?? $eventString);
         $body = (array) ($payload['payload'] ?? []);
 
+        $id = self::localEventId($event, $body);
+        if ($id === null) {
+            return null;
+        }
+
+        $scope = self::nonEmptyString($payload['session_id'] ?? null)
+            ?? self::nonEmptyString($payload['device_id'] ?? null);
+
+        return $scope === null ? $id : "{$scope}/{$id}";
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private static function localEventId(string $event, array $body): ?string
+    {
         if ($event === 'message.ack') {
             $ids = $body['ids'] ?? null;
             $receipt = (string) ($body['receipt_type'] ?? '');
@@ -62,15 +85,22 @@ final class WebhookParser
                 return null;
             }
 
-            return 'ack:' . implode(',', array_map('strval', $ids)) . ":{$receipt}";
+            $id = 'ack:' . implode(',', array_map('strval', $ids)) . ":{$receipt}";
+
+            // In a group each participant sends its own receipt for the same IDs.
+            $from = self::nonEmptyString($body['from'] ?? null);
+
+            return $from === null ? $id : "{$id}:{$from}";
         }
 
-        $id = $body['id'] ?? null;
+        $id = self::nonEmptyString($body['id'] ?? null)
+            ?? ($event === 'message.deleted' ? self::nonEmptyString($body['deleted_message_id'] ?? null) : null);
 
-        if (! is_string($id) || $id === '') {
-            return null;
-        }
+        return $id === null ? null : "{$event}:{$id}";
+    }
 
-        return "{$event}:{$id}";
+    private static function nonEmptyString(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? $value : null;
     }
 }
