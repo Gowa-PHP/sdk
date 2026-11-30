@@ -699,3 +699,13 @@ test('senderPhone falls back to a direct chat when from is missing', function ()
 
     expect($msg?->senderPhone())->toBe('5511999998888');
 });
+
+test('senderPhone is null for an own message without from', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => ['id' => 'E1', 'chat_id' => '5511999998888@s.whatsapp.net', 'is_from_me' => true, 'body' => 'oi'],
+    ])->message();
+
+    expect($msg?->isEcho)->toBeTrue()
+        ->and($msg?->senderPhone())->toBeNull();
+});

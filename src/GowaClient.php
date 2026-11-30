@@ -145,6 +145,11 @@ class GowaClient
      * currently has (read first with webhook()); pass '' or [] to clear it.
      * An empty event list means every event is delivered.
      *
+     * The read and the write are two requests, not one atomic update: a change
+     * another writer makes in between (such as a secret rotation) is overwritten
+     * with the values read. When rotating the secret, pass every field
+     * explicitly; the method then sends a single PATCH without reading.
+     *
      * @param list<string>|null $events
      * @return array<string, mixed>
      */

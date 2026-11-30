@@ -169,8 +169,9 @@ test('sendPoll sends options as a JSON array, as GOWA binds them to []string', f
 
     $client->sendPoll('device-uuid-1', '5511999998888', 'Horário?', [2 => 'Manhã, cedo', 5 => 'Tarde']);
 
-    $body = json_decode((string) $mockHandler->getLastRequest()->getBody(), true);
-    expect($body['options'])->toBe(['Manhã, cedo', 'Tarde']);
+    // Decode as objects: an associative decode would also accept {"0":..,"1":..}.
+    $body = json_decode((string) $mockHandler->getLastRequest()->getBody());
+    expect($body->options)->toBeArray()->toBe(['Manhã, cedo', 'Tarde']);
 });
 
 test('editMessage edits sent message text', function () {

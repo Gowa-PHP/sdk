@@ -103,12 +103,15 @@ final class IncomingMessage
      *
      * $phone comes from chat_id, which in a group is the group itself. This
      * reads the sender's JID (from), without device suffix. It returns null
-     * when the sender is known only by a LID, which is not a phone number.
+     * when the sender is known only by a LID, which is not a phone number, and
+     * for the account's own messages that carry no from.
      */
     public function senderPhone(): ?string
     {
         if ($this->from === null || ! str_ends_with($this->from, '@s.whatsapp.net')) {
-            return $this->from === null && ! $this->isGroup && str_ends_with($this->chatId, '@s.whatsapp.net')
+            // In a direct chat the contact is the sender, unless this is the
+            // account's own message (an echo), whose sender is not the chat.
+            return $this->from === null && ! $this->isEcho && ! $this->isGroup && str_ends_with($this->chatId, '@s.whatsapp.net')
                 ? $this->phone
                 : null;
         }
