@@ -33,6 +33,9 @@ final class IncomingMessage
         public readonly bool $isGroup = false,
         public readonly array $raw = [],
         public readonly ?array $referral = null,
+        public readonly ?string $from = null,
+        public readonly ?string $fromLid = null,
+        public readonly ?string $chatLid = null,
     ) {}
 
     /**
@@ -89,7 +92,31 @@ final class IncomingMessage
             isGroup: str_ends_with($chat, '@g.us'),
             referral: $referral,
             raw: $payload,
+            from: self::optionalString($body['from'] ?? null),
+            fromLid: self::optionalString($body['from_lid'] ?? null),
+            chatLid: self::optionalString($body['chat_lid'] ?? null),
         );
+    }
+
+    /**
+     * Phone number of the participant who sent the message.
+     *
+     * $phone comes from chat_id, which in a group is the group itself. This
+     * reads the sender's JID (from), without device suffix. It returns null
+     * when the sender is known only by a LID, which is not a phone number.
+     */
+    public function senderPhone(): ?string
+    {
+        if ($this->from === null || ! str_ends_with($this->from, '@s.whatsapp.net')) {
+            return $this->from === null && ! $this->isGroup && str_ends_with($this->chatId, '@s.whatsapp.net')
+                ? $this->phone
+                : null;
+        }
+
+        $user = substr($this->from, 0, (int) strpos($this->from, '@'));
+        $colon = strpos($user, ':');
+
+        return $colon === false ? $user : substr($user, 0, $colon);
     }
 
     public function isLocation(): bool
@@ -545,5 +572,10 @@ final class IncomingMessage
         }
 
         return null;
+    }
+
+    private static function optionalString(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? $value : null;
     }
 }

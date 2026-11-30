@@ -664,3 +664,38 @@ test('media helpers stay empty for non-media messages', function () {
         ->and($msg?->mediaPath())->toBeNull()
         ->and($msg?->isVoiceNote())->toBeFalse();
 });
+
+test('senderPhone reads the participant, not the group', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => [
+            'id'       => 'G1',
+            'chat_id'  => '120363402106@g.us',
+            'from'     => '5511999998888:12@s.whatsapp.net',
+            'from_lid' => '251556368777322@lid',
+            'body'     => 'oi',
+        ],
+    ])->message();
+
+    expect($msg?->phone)->toBe('120363402106')
+        ->and($msg?->senderPhone())->toBe('5511999998888')
+        ->and($msg?->fromLid)->toBe('251556368777322@lid');
+});
+
+test('senderPhone is null when the sender is known only by LID', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => ['id' => 'L1', 'chat_id' => '251556368777322@lid', 'from' => '251556368777322@lid', 'body' => 'oi'],
+    ])->message();
+
+    expect($msg?->senderPhone())->toBeNull();
+});
+
+test('senderPhone falls back to a direct chat when from is missing', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => ['id' => 'D1', 'chat_id' => '5511999998888@s.whatsapp.net', 'body' => 'oi'],
+    ])->message();
+
+    expect($msg?->senderPhone())->toBe('5511999998888');
+});
