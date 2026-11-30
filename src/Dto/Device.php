@@ -44,8 +44,23 @@ final class Device
         );
     }
 
+    /**
+     * Whether the device has a logged-in WhatsApp session.
+     *
+     * GOWA reports disconnected, connecting, connected or logged_in. "connected"
+     * means the socket is open without a session, for example while a QR code
+     * waits to be scanned, so only logged_in counts as paired.
+     */
     public function isPaired(): bool
     {
-        return in_array($this->status, ['logged_in', 'open', 'connected', 'authenticated', 'paired'], true);
+        return $this->status === 'logged_in';
+    }
+
+    /**
+     * Whether the socket to WhatsApp is open, with or without a session.
+     */
+    public function isConnected(): bool
+    {
+        return in_array($this->status, ['connected', 'logged_in'], true);
     }
 }

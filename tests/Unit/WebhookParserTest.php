@@ -104,7 +104,7 @@ test('parses live_location message event correctly', function () {
     $parsed = WebhookParser::parse($payload);
 
     expect($parsed['event'])->toBe(Event::Message);
-    expect($parsed['event_id'])->toBe('message:94D13237B4D7F33EE4A63228BBD79EC0');
+    expect($parsed['event_id'])->toBe('628123456789@s.whatsapp.net/message:94D13237B4D7F33EE4A63228BBD79EC0');
     expect($parsed['data'])->toBeInstanceOf(IncomingMessage::class);
 
     /** @var IncomingMessage $msg */
@@ -540,4 +540,172 @@ test('parses message with referral metadata from json string or array', function
 
     expect($msg6->isReferral())->toBeTrue()
         ->and($msg6->referral())->toBe(['ctwa_clid' => 'valid_json_assoc_456']);
+});
+
+test('event ids are scoped to the emitting slot so two devices in one group do not collide', function () {
+    $event = fn(string $session) => [
+        'event'      => 'message',
+        'device_id'  => '628111@s.whatsapp.net',
+        'session_id' => $session,
+        'payload'    => ['id' => 'GROUP_MSG', 'chat_id' => '120363@g.us', 'body' => 'oi'],
+    ];
+
+    $a = WebhookParser::parse($event('sales'));
+    $b = WebhookParser::parse($event('support'));
+
+    expect($a->eventId)->toBe('sales/message:GROUP_MSG')
+        ->and($b->eventId)->toBe('support/message:GROUP_MSG')
+        ->and($a->sessionId)->toBe('sales')
+        ->and($a->deviceId)->toBe('628111@s.whatsapp.net');
+});
+
+test('group read receipts from different participants get distinct event ids', function () {
+    $receipt = fn(string $from) => [
+        'event'   => 'message.ack',
+        'payload' => ['ids' => ['M1'], 'receipt_type' => 'read', 'chat_id' => '120363@g.us', 'from' => $from],
+    ];
+
+    expect(WebhookParser::parse($receipt('5511@s.whatsapp.net'))->eventId)->toBe('ack:M1:read:5511@s.whatsapp.net')
+        ->and(WebhookParser::parse($receipt('5522@s.whatsapp.net'))->eventId)->toBe('ack:M1:read:5522@s.whatsapp.net')
+        ->and(WebhookParser::parse($receipt('5511@s.whatsapp.net'))->ack()?->from)->toBe('5511@s.whatsapp.net');
+});
+
+test('played receipts are recognised', function (string $type) {
+    $ack = WebhookParser::parse([
+        'event'   => 'message.ack',
+        'payload' => ['ids' => ['M1'], 'receipt_type' => $type],
+    ])->ack();
+
+    expect($ack?->isPlayed())->toBeTrue()
+        ->and($ack?->isRead())->toBeFalse();
+})->with(['played', 'played-self']);
+
+test('message.deleted uses deleted_message_id for its event id', function () {
+    $parsed = WebhookParser::parse([
+        'event'   => 'message.deleted',
+        'payload' => ['deleted_message_id' => '3EB0C127', 'chat_id' => '5511@s.whatsapp.net'],
+    ]);
+
+    expect($parsed->eventId)->toBe('message.deleted:3EB0C127');
+});
+
+test('events added in GOWA 9.6 to 9.11 are recognised', function (string $name, Event $event, bool $device) {
+    $parsed = WebhookParser::parse(['event' => $name, 'session_id' => 'sales', 'payload' => []]);
+
+    expect($parsed->event)->toBe($event)
+        ->and($parsed->isDeviceEvent())->toBe($device);
+})->with([
+    ['presence', Event::Presence, false],
+    ['group.info', Event::GroupInfo, false],
+    ['device.logged_out', Event::DeviceLoggedOut, true],
+    ['device.temporary_ban', Event::DeviceTemporaryBan, true],
+    ['device.reachout_timelock', Event::DeviceReachoutTimelock, true],
+]);
+
+test('auto-downloaded media without caption arrives as a path string', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => [
+            'id'         => 'IMG_1',
+            'chat_id'    => '5511999998888@s.whatsapp.net',
+            'image'      => 'statics/media/1752404751-ad9e37ac.jpe',
+            'media_info' => ['mime_type' => 'image/jpeg', 'file_length' => 204800],
+        ],
+    ])->message();
+
+    expect($msg?->type)->toBe('image')
+        ->and($msg?->mediaPath())->toBe('statics/media/1752404751-ad9e37ac.jpe')
+        ->and($msg?->mediaUrl())->toBeNull()
+        ->and($msg?->mediaMimeType())->toBe('image/jpeg')
+        ->and($msg?->mediaPayload())->toBe([
+            'path'        => 'statics/media/1752404751-ad9e37ac.jpe',
+            'mime_type'   => 'image/jpeg',
+            'file_length' => 204800,
+        ]);
+});
+
+test('auto-downloaded media with caption arrives as path and caption', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => [
+            'id'      => 'VID_1',
+            'chat_id' => '5511999998888@s.whatsapp.net',
+            'video'   => ['path' => 'statics/media/v.mp4', 'caption' => 'olha'],
+        ],
+    ])->message();
+
+    expect($msg?->mediaPath())->toBe('statics/media/v.mp4')
+        ->and($msg?->mediaPayload()['caption'])->toBe('olha');
+});
+
+test('voice notes are detected from media_info.ptt', function () {
+    $voice = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => [
+            'id'         => 'PTT_1',
+            'chat_id'    => '5511999998888@s.whatsapp.net',
+            'audio'      => ['url' => 'https://mmg.whatsapp.net/v/a.enc'],
+            'media_info' => ['mime_type' => 'audio/ogg; codecs=opus', 'ptt' => true, 'seconds' => 7],
+        ],
+    ])->message();
+
+    expect($voice?->isVoiceNote())->toBeTrue()
+        ->and($voice?->mediaUrl())->toBe('https://mmg.whatsapp.net/v/a.enc')
+        ->and($voice?->mediaMimeType())->toBe('audio/ogg; codecs=opus');
+});
+
+test('media helpers stay empty for non-media messages', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => ['id' => 'T1', 'chat_id' => '5511@s.whatsapp.net', 'body' => 'oi'],
+    ])->message();
+
+    expect($msg?->mediaPayload())->toBe([])
+        ->and($msg?->mediaPath())->toBeNull()
+        ->and($msg?->isVoiceNote())->toBeFalse();
+});
+
+test('senderPhone reads the participant, not the group', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => [
+            'id'       => 'G1',
+            'chat_id'  => '120363402106@g.us',
+            'from'     => '5511999998888:12@s.whatsapp.net',
+            'from_lid' => '251556368777322@lid',
+            'body'     => 'oi',
+        ],
+    ])->message();
+
+    expect($msg?->phone)->toBe('120363402106')
+        ->and($msg?->senderPhone())->toBe('5511999998888')
+        ->and($msg?->fromLid)->toBe('251556368777322@lid');
+});
+
+test('senderPhone is null when the sender is known only by LID', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => ['id' => 'L1', 'chat_id' => '251556368777322@lid', 'from' => '251556368777322@lid', 'body' => 'oi'],
+    ])->message();
+
+    expect($msg?->senderPhone())->toBeNull();
+});
+
+test('senderPhone falls back to a direct chat when from is missing', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => ['id' => 'D1', 'chat_id' => '5511999998888@s.whatsapp.net', 'body' => 'oi'],
+    ])->message();
+
+    expect($msg?->senderPhone())->toBe('5511999998888');
+});
+
+test('senderPhone is null for an own message without from', function () {
+    $msg = WebhookParser::parse([
+        'event'   => 'message',
+        'payload' => ['id' => 'E1', 'chat_id' => '5511999998888@s.whatsapp.net', 'is_from_me' => true, 'body' => 'oi'],
+    ])->message();
+
+    expect($msg?->isEcho)->toBeTrue()
+        ->and($msg?->senderPhone())->toBeNull();
 });

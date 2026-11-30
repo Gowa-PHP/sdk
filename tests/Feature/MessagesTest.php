@@ -154,6 +154,26 @@ test('sendPoll sends interactive poll', function () {
     expect($sent->providerMessageId)->toBe('WAMID_POLL_123');
 });
 
+test('sendPoll sends options as a JSON array, as GOWA binds them to []string', function () {
+    $mockHandler = new MockHandler([
+        new Response(200, [], json_encode([
+            'code'    => 'SUCCESS',
+            'results' => ['message_id' => 'WAMID_POLL_123'],
+        ])),
+    ]);
+    $client = new GowaClient(new Config(
+        baseUrl: 'https://gowa.example.com',
+        username: 'admin',
+        password: 'secretpassword',
+    ), handler: $mockHandler);
+
+    $client->sendPoll('device-uuid-1', '5511999998888', 'Horário?', [2 => 'Manhã, cedo', 5 => 'Tarde']);
+
+    // Decode as objects: an associative decode would also accept {"0":..,"1":..}.
+    $body = json_decode((string) $mockHandler->getLastRequest()->getBody());
+    expect($body->options)->toBeArray()->toBe(['Manhã, cedo', 'Tarde']);
+});
+
 test('editMessage edits sent message text', function () {
     $client = createMockGowaClient([
         new Response(200, [], json_encode([

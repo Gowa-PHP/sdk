@@ -111,34 +111,71 @@ class GowaClient
     }
 
     /**
+     * Read the webhook configuration GOWA stores for a device.
+     *
+     * @return array{device_id: string, webhook_url: string, webhook_secret: string, webhook_events: list<string>, webhook_insecure_skip_verify: bool}
+     */
+    public function webhook(string $deviceId): array
+    {
+        $devId = self::assertValidDeviceId($deviceId);
+        $encodedDevId = rawurlencode($devId);
+
+        $response = $this->get("/devices/{$encodedDevId}/webhook", [], ['X-Device-Id' => $devId]);
+        $results = $this->results($response, 'get webhook');
+
+        $events = array_values(array_filter(
+            array_map('trim', explode(',', (string) ($results['webhook_events'] ?? ''))),
+            static fn(string $event): bool => $event !== '',
+        ));
+
+        return [
+            'device_id'                    => (string) ($results['device_id'] ?? $devId),
+            'webhook_url'                  => (string) ($results['webhook_url'] ?? ''),
+            'webhook_secret'               => (string) ($results['webhook_secret'] ?? ''),
+            'webhook_events'               => $events,
+            'webhook_insecure_skip_verify' => (bool) ($results['webhook_insecure_skip_verify'] ?? false),
+        ];
+    }
+
+    /**
      * Update the webhook URL, secret, and events for an existing device.
      *
-     * @param list<string> $events
+     * GOWA replaces the whole webhook configuration on every update: a field
+     * left out is stored empty. A null argument therefore keeps the value GOWA
+     * currently has (read first with webhook()); pass '' or [] to clear it.
+     * An empty event list means every event is delivered.
+     *
+     * The read and the write are two requests, not one atomic update: a change
+     * another writer makes in between (such as a secret rotation) is overwritten
+     * with the values read. When rotating the secret, pass every field
+     * explicitly; the method then sends a single PATCH without reading.
+     *
+     * @param list<string>|null $events
      * @return array<string, mixed>
      */
     public function updateWebhook(
         string $deviceId,
         string $webhookUrl,
         ?string $webhookSecret = null,
-        array $events = [],
-        bool $insecureSkipVerify = false,
+        ?array $events = null,
+        ?bool $insecureSkipVerify = null,
     ): array {
-        self::assertValidDeviceId($deviceId);
+        $devId = self::assertValidDeviceId($deviceId);
+
+        if ($webhookSecret === null || $events === null || $insecureSkipVerify === null) {
+            $current = $this->webhook($devId);
+            $webhookSecret ??= $current['webhook_secret'];
+            $events ??= $current['webhook_events'];
+            $insecureSkipVerify ??= $current['webhook_insecure_skip_verify'];
+        }
 
         $payload = [
             'webhook_url'                  => $webhookUrl,
+            'webhook_secret'               => $webhookSecret,
+            'webhook_events'               => implode(',', $events),
             'webhook_insecure_skip_verify' => $insecureSkipVerify,
         ];
 
-        if ($webhookSecret !== null) {
-            $payload['webhook_secret'] = $webhookSecret;
-        }
-
-        if (! empty($events)) {
-            $payload['webhook_events'] = implode(',', $events);
-        }
-
-        $devId = self::assertValidDeviceId($deviceId);
         $encodedDevId = rawurlencode($devId);
 
         $response = $this->patch("/devices/{$encodedDevId}/webhook", $payload, [], [
@@ -191,6 +228,26 @@ class GowaClient
         }
 
         return Device::fromResults($this->results($response, 'query device'));
+    }
+
+    /**
+     * Ask GOWA for the live connection and login state of a device.
+     *
+     * @return array{device_id: string, is_connected: bool, is_logged_in: bool}
+     */
+    public function deviceStatus(string $deviceId): array
+    {
+        $devId = self::assertValidDeviceId($deviceId);
+        $encodedDevId = rawurlencode($devId);
+
+        $response = $this->get("/devices/{$encodedDevId}/status", [], ['X-Device-Id' => $devId]);
+        $results = $this->results($response, 'query device status');
+
+        return [
+            'device_id'    => (string) ($results['device_id'] ?? $devId),
+            'is_connected' => (bool) ($results['is_connected'] ?? false),
+            'is_logged_in' => (bool) ($results['is_logged_in'] ?? false),
+        ];
     }
 
     /**
@@ -634,7 +691,7 @@ class GowaClient
         $body = [
             'phone'      => self::jid($to),
             'question'   => $question,
-            'options'    => implode(',', $options),
+            'options'    => array_values($options),
             'max_answer' => $maxSelections,
         ];
 

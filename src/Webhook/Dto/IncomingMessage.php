@@ -33,6 +33,9 @@ final class IncomingMessage
         public readonly bool $isGroup = false,
         public readonly array $raw = [],
         public readonly ?array $referral = null,
+        public readonly ?string $from = null,
+        public readonly ?string $fromLid = null,
+        public readonly ?string $chatLid = null,
     ) {}
 
     /**
@@ -89,7 +92,34 @@ final class IncomingMessage
             isGroup: str_ends_with($chat, '@g.us'),
             referral: $referral,
             raw: $payload,
+            from: self::optionalString($body['from'] ?? null),
+            fromLid: self::optionalString($body['from_lid'] ?? null),
+            chatLid: self::optionalString($body['chat_lid'] ?? null),
         );
+    }
+
+    /**
+     * Phone number of the participant who sent the message.
+     *
+     * $phone comes from chat_id, which in a group is the group itself. This
+     * reads the sender's JID (from), without device suffix. It returns null
+     * when the sender is known only by a LID, which is not a phone number, and
+     * for the account's own messages that carry no from.
+     */
+    public function senderPhone(): ?string
+    {
+        if ($this->from === null || ! str_ends_with($this->from, '@s.whatsapp.net')) {
+            // In a direct chat the contact is the sender, unless this is the
+            // account's own message (an echo), whose sender is not the chat.
+            return $this->from === null && ! $this->isEcho && ! $this->isGroup && str_ends_with($this->chatId, '@s.whatsapp.net')
+                ? $this->phone
+                : null;
+        }
+
+        $user = substr($this->from, 0, (int) strpos($this->from, '@'));
+        $colon = strpos($user, ':');
+
+        return $colon === false ? $user : substr($user, 0, $colon);
     }
 
     public function isLocation(): bool
@@ -356,14 +386,82 @@ final class IncomingMessage
     }
 
     /**
+     * The media object of the message, normalised across GOWA's shapes.
+     *
+     * With WHATSAPP_AUTO_DOWNLOAD_MEDIA (GOWA's default) the media key holds the
+     * stored file path as a string, or {path, caption} when there is a caption.
+     * Without it, the key holds {url, caption}. Fields of payload.media_info
+     * (mime_type, file_name, file_length, ptt, seconds, ...) are added when the
+     * media object does not already carry them.
+     *
      * @return array<string, mixed>
      */
     public function mediaPayload(): array
     {
+        if (! $this->isMedia()) {
+            return [];
+        }
+
         $body = $this->payloadBody();
         $media = $body[$this->type] ?? $this->raw[$this->type] ?? null;
 
-        return is_array($media) ? $media : [];
+        if (is_string($media)) {
+            $media = $media === '' ? [] : ['path' => $media];
+        }
+
+        if (! is_array($media)) {
+            $media = [];
+        }
+
+        return $media + $this->mediaInfo();
+    }
+
+    /**
+     * payload.media_info: metadata GOWA sends for image, video, video note,
+     * audio, document and sticker messages, whether or not media is downloaded.
+     *
+     * @return array<string, mixed>
+     */
+    public function mediaInfo(): array
+    {
+        $info = $this->payloadBody()['media_info'] ?? null;
+
+        return is_array($info) ? $info : [];
+    }
+
+    /**
+     * Path of the file GOWA stored when auto-download is on, relative to GOWA's
+     * base URL (served under /statics).
+     */
+    public function mediaPath(): ?string
+    {
+        $path = $this->mediaPayload()['path'] ?? null;
+
+        return is_string($path) && $path !== '' ? $path : null;
+    }
+
+    /**
+     * Download URL on WhatsApp's CDN, present only when auto-download is off.
+     * The file there is encrypted; fetch it through GOWA instead.
+     */
+    public function mediaUrl(): ?string
+    {
+        $url = $this->mediaPayload()['url'] ?? null;
+
+        return is_string($url) && $url !== '' ? $url : null;
+    }
+
+    public function mediaMimeType(): ?string
+    {
+        $media = $this->mediaPayload();
+        $mime = $media['mime_type'] ?? $media['mimetype'] ?? null;
+
+        return is_string($mime) && $mime !== '' ? $mime : null;
+    }
+
+    public function isVoiceNote(): bool
+    {
+        return $this->type === 'audio' && (bool) ($this->mediaPayload()['ptt'] ?? false);
     }
 
     private function resolveTypePayload(MessageType $type): mixed
@@ -477,5 +575,10 @@ final class IncomingMessage
         }
 
         return null;
+    }
+
+    private static function optionalString(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? $value : null;
     }
 }

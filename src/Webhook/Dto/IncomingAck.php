@@ -15,6 +15,7 @@ final class IncomingAck
         public readonly string $receiptType,
         public readonly ?string $chatId = null,
         public readonly array $raw = [],
+        public readonly ?string $from = null,
     ) {}
 
     /**
@@ -38,12 +39,22 @@ final class IncomingAck
             receiptType: strtolower($receipt),
             chatId: is_string($body['chat_id'] ?? null) ? (string) $body['chat_id'] : null,
             raw: $payload,
+            from: is_string($body['from'] ?? null) && $body['from'] !== '' ? (string) $body['from'] : null,
         );
     }
 
     public function isDelivered(): bool
     {
         return in_array($this->receiptType, ['delivered', 'delivery'], true);
+    }
+
+    /**
+     * The recipient played a voice note or video ("played"), or the account
+     * itself did on another of its devices ("played-self").
+     */
+    public function isPlayed(): bool
+    {
+        return in_array($this->receiptType, ['played', 'played-self'], true);
     }
 
     public function isRead(): bool

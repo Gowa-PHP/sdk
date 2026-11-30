@@ -25,6 +25,8 @@ final class WebhookEvent implements ArrayAccess
         public readonly ?string $eventId,
         public readonly mixed $data,
         public readonly array $raw = [],
+        public readonly ?string $deviceId = null,
+        public readonly ?string $sessionId = null,
     ) {}
 
     public function isHandled(): bool
@@ -40,6 +42,11 @@ final class WebhookEvent implements ArrayAccess
     public function isAck(): bool
     {
         return $this->event === Event::MessageAck;
+    }
+
+    public function isDeviceEvent(): bool
+    {
+        return $this->event->isDeviceEvent();
     }
 
     public function isReaction(): bool
@@ -105,17 +112,19 @@ final class WebhookEvent implements ArrayAccess
 
     public function offsetExists(mixed $offset): bool
     {
-        return in_array($offset, ['event', 'event_id', 'data', 'raw'], true);
+        return in_array($offset, ['event', 'event_id', 'data', 'raw', 'device_id', 'session_id'], true);
     }
 
     public function offsetGet(mixed $offset): mixed
     {
         return match ($offset) {
-            'event'    => $this->event,
-            'event_id' => $this->eventId,
-            'data'     => $this->data,
-            'raw'      => $this->raw,
-            default    => null,
+            'event'      => $this->event,
+            'event_id'   => $this->eventId,
+            'data'       => $this->data,
+            'raw'        => $this->raw,
+            'device_id'  => $this->deviceId,
+            'session_id' => $this->sessionId,
+            default      => null,
         };
     }
 
@@ -124,15 +133,17 @@ final class WebhookEvent implements ArrayAccess
     public function offsetUnset(mixed $offset): void {}
 
     /**
-     * @return array{event: Event, event_id: ?string, data: mixed, raw: array<string, mixed>}
+     * @return array{event: Event, event_id: ?string, data: mixed, raw: array<string, mixed>, device_id: ?string, session_id: ?string}
      */
     public function toArray(): array
     {
         return [
-            'event'    => $this->event,
-            'event_id' => $this->eventId,
-            'data'     => $this->data,
-            'raw'      => $this->raw,
+            'event'      => $this->event,
+            'event_id'   => $this->eventId,
+            'data'       => $this->data,
+            'raw'        => $this->raw,
+            'device_id'  => $this->deviceId,
+            'session_id' => $this->sessionId,
         ];
     }
 }
