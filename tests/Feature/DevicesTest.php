@@ -218,6 +218,25 @@ test('webhook reads the device webhook configuration', function () {
         ->and($webhook['webhook_insecure_skip_verify'])->toBeFalse();
 });
 
+test('deviceStatus reads live connection and login state', function () {
+    $mockHandler = new MockHandler([
+        new Response(200, [], json_encode([
+            'code'    => 'SUCCESS',
+            'results' => ['device_id' => 'device-uuid-1', 'is_connected' => true, 'is_logged_in' => false],
+        ])),
+    ]);
+    $client = new GowaClient(new Config(
+        baseUrl: 'https://gowa.example.com',
+        username: 'admin',
+        password: 'secretpassword',
+    ), handler: $mockHandler);
+
+    $status = $client->deviceStatus('device-uuid-1');
+
+    expect($mockHandler->getLastRequest()->getUri()->getPath())->toBe('/devices/device-uuid-1/status')
+        ->and($status)->toBe(['device_id' => 'device-uuid-1', 'is_connected' => true, 'is_logged_in' => false]);
+});
+
 test('device queries device state and returns Device DTO', function () {
     $client = createMockGowaClient([
         new Response(200, [], json_encode([

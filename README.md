@@ -284,6 +284,7 @@ WebhookParser::parse($payload)
 | Start QR Pairing | `startQrPairing()` | `GET /devices/:id/login` |
 | Start 8-Digit Code Pairing | `startCodePairing()` | `POST /devices/:id/login/code` |
 | Query Device Info & Status | `device()` | `GET /devices/:id` |
+| Query Live Connection State | `deviceStatus()` | `GET /devices/:id/status` |
 | Reconnect Device | `reconnectDevice()` | `POST /devices/:id/reconnect` |
 | Logout Device (Keep Slot) | `logout()` | `POST /devices/:id/logout` |
 | Purge / Delete Device Slot | `deleteDevice()` | `DELETE /devices/:id` |

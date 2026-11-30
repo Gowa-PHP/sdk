@@ -33,6 +33,18 @@ test('device dto parses response correctly', function () {
         ->and($device->phone)->toBe('5511999998888');
 });
 
+test('device dto counts only logged_in as paired', function (string $state, bool $paired, bool $connected) {
+    $device = Device::fromResults(['id' => 'dev-1', 'state' => $state]);
+
+    expect($device->isPaired())->toBe($paired)
+        ->and($device->isConnected())->toBe($connected);
+})->with([
+    'waiting for QR scan' => ['connected', false, true],
+    'logged in'           => ['logged_in', true, true],
+    'connecting'          => ['connecting', false, false],
+    'disconnected'        => ['disconnected', false, false],
+]);
+
 test('pairing dto parses qr link and code correctly', function () {
     $qrData = ['code' => 'SUCCESS', 'results' => ['qr_link' => 'https://gowa.example.com/qr/123']];
     $codeData = ['code' => 'SUCCESS', 'results' => ['pair_code' => 'ABCD-1234']];

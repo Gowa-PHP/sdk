@@ -226,6 +226,26 @@ class GowaClient
     }
 
     /**
+     * Ask GOWA for the live connection and login state of a device.
+     *
+     * @return array{device_id: string, is_connected: bool, is_logged_in: bool}
+     */
+    public function deviceStatus(string $deviceId): array
+    {
+        $devId = self::assertValidDeviceId($deviceId);
+        $encodedDevId = rawurlencode($devId);
+
+        $response = $this->get("/devices/{$encodedDevId}/status", [], ['X-Device-Id' => $devId]);
+        $results = $this->results($response, 'query device status');
+
+        return [
+            'device_id'    => (string) ($results['device_id'] ?? $devId),
+            'is_connected' => (bool) ($results['is_connected'] ?? false),
+            'is_logged_in' => (bool) ($results['is_logged_in'] ?? false),
+        ];
+    }
+
+    /**
      * Disconnect device
      */
     public function logout(string $deviceId): void
