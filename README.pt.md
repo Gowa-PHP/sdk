@@ -279,6 +279,7 @@ WebhookParser::parse($payload)
 |---|---|---|
 | Criar Dispositivo & Webhook | `createDevice()` | `POST /devices` |
 | Listar Dispositivos Registrados | `devices()`, `listDevices()` | `GET /devices` |
+| Ler Configurações de Webhook | `webhook()` | `GET /devices/:id/webhook` |
 | Atualizar Configurações de Webhook | `updateWebhook()` | `PATCH /devices/:id/webhook` |
 | Iniciar Pareamento por QR Code | `startQrPairing()` | `GET /devices/:id/login` |
 | Iniciar Pareamento por Código de 8 Dígitos | `startCodePairing()` | `POST /devices/:id/login/code` |

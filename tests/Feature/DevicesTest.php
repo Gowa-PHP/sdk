@@ -91,6 +91,7 @@ test('updateWebhook sends X-Device-Id as header and not as query parameter', fun
         webhookUrl: 'https://app.com/webhooks/gowa/device-uuid-1',
         webhookSecret: 'sec_123',
         events: ['message', 'message.ack'],
+        insecureSkipVerify: false,
     );
 
     expect($results)->toBeArray();
@@ -106,6 +107,10 @@ test('device methods send raw deviceId in headers and body while encoding URL pa
         new Response(200, [], json_encode([
             'code'    => 'SUCCESS',
             'results' => ['id' => 'loja 1', 'name' => 'Loja 1'],
+        ])),
+        new Response(200, [], json_encode([
+            'code'    => 'SUCCESS',
+            'results' => ['device_id' => 'loja 1', 'webhook_url' => 'https://app.com/wh'],
         ])),
         new Response(200, [], json_encode([
             'code'    => 'SUCCESS',
@@ -129,6 +134,88 @@ test('device methods send raw deviceId in headers and body while encoding URL pa
     $updateReq = $mockHandler->getLastRequest();
     expect($updateReq->getHeaderLine('X-Device-Id'))->toBe('loja 1')
         ->and($updateReq->getUri()->getPath())->toBe('/devices/loja%201/webhook');
+});
+
+test('updateWebhook keeps the stored secret, events and TLS setting it is not given', function () {
+    $mockHandler = new MockHandler([
+        new Response(200, [], json_encode([
+            'code'    => 'SUCCESS',
+            'results' => [
+                'device_id'                    => 'device-uuid-1',
+                'webhook_url'                  => 'https://old.app.com/wh',
+                'webhook_secret'               => 'sec_old',
+                'webhook_events'               => 'message, message.ack',
+                'webhook_insecure_skip_verify' => true,
+            ],
+        ])),
+        new Response(200, [], json_encode(['code' => 'SUCCESS', 'results' => []])),
+    ]);
+    $client = new GowaClient(new Config(
+        baseUrl: 'https://gowa.example.com',
+        username: 'admin',
+        password: 'secretpassword',
+    ), handler: $mockHandler);
+
+    $client->updateWebhook('device-uuid-1', 'https://new.app.com/wh');
+
+    $request = $mockHandler->getLastRequest();
+    expect($request->getMethod())->toBe('PATCH')
+        ->and(json_decode((string) $request->getBody(), true))->toBe([
+            'webhook_url'                  => 'https://new.app.com/wh',
+            'webhook_secret'               => 'sec_old',
+            'webhook_events'               => 'message,message.ack',
+            'webhook_insecure_skip_verify' => true,
+        ]);
+});
+
+test('updateWebhook sends every field without reading when all are given', function () {
+    $mockHandler = new MockHandler([
+        new Response(200, [], json_encode(['code' => 'SUCCESS', 'results' => []])),
+    ]);
+    $client = new GowaClient(new Config(
+        baseUrl: 'https://gowa.example.com',
+        username: 'admin',
+        password: 'secretpassword',
+    ), handler: $mockHandler);
+
+    $client->updateWebhook('device-uuid-1', 'https://app.com/wh', '', [], false);
+
+    $request = $mockHandler->getLastRequest();
+    expect($request->getMethod())->toBe('PATCH')
+        ->and(json_decode((string) $request->getBody(), true))->toBe([
+            'webhook_url'                  => 'https://app.com/wh',
+            'webhook_secret'               => '',
+            'webhook_events'               => '',
+            'webhook_insecure_skip_verify' => false,
+        ]);
+});
+
+test('webhook reads the device webhook configuration', function () {
+    $mockHandler = new MockHandler([
+        new Response(200, [], json_encode([
+            'code'    => 'SUCCESS',
+            'results' => [
+                'device_id'      => 'device-uuid-1',
+                'webhook_url'    => 'https://app.com/wh',
+                'webhook_secret' => 'sec',
+                'webhook_events' => '',
+            ],
+        ])),
+    ]);
+    $client = new GowaClient(new Config(
+        baseUrl: 'https://gowa.example.com',
+        username: 'admin',
+        password: 'secretpassword',
+    ), handler: $mockHandler);
+
+    $webhook = $client->webhook('device-uuid-1');
+
+    $request = $mockHandler->getLastRequest();
+    expect($request->getMethod())->toBe('GET')
+        ->and($request->getUri()->getPath())->toBe('/devices/device-uuid-1/webhook')
+        ->and($request->getHeaderLine('X-Device-Id'))->toBe('device-uuid-1')
+        ->and($webhook['webhook_events'])->toBe([])
+        ->and($webhook['webhook_insecure_skip_verify'])->toBeFalse();
 });
 
 test('device queries device state and returns Device DTO', function () {
