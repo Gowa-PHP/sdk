@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `webhook()` reads a device's webhook configuration (`GET /devices/{id}/webhook`).
+- `deviceStatus()` reads live connection and login state (`GET /devices/{id}/status`); `Device::isConnected()`.
+- Webhook events from GOWA 9.6–9.11: `presence`, `group.info`, `device.logged_out`, `device.temporary_ban`, `device.reachout_timelock`; `Event::isDeviceEvent()`.
+- `WebhookEvent::$deviceId` and `$sessionId` from the envelope.
+- `IncomingAck::$from` and `isPlayed()` for `played`/`played-self` receipts.
+- `IncomingMessage` media helpers `mediaInfo()`, `mediaPath()`, `mediaUrl()`, `mediaMimeType()`, `isVoiceNote()`, and sender fields `from`, `fromLid`, `chatLid` with `senderPhone()`.
 - Support for mentions (`mentions: list<string>`) in `sendText()` and `sendMedia()`, converting `@phone` and `@everyone` in message text or media captions into real WhatsApp mentions.
 - Support for view-once (`viewOnce: bool`) media sends in `MediaPayload` and `sendMedia()`.
 - Support for disappearing message duration (`duration: ?int`) in `sendText()`.
@@ -25,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - User check endpoint `checkUser(string $deviceId, string $phone): bool` querying `GET /user/check` to verify WhatsApp presence.
 - On-demand chat history endpoint `requestChatHistory(string $deviceId, string $chatJid, int $count = 50)` querying `POST /chat/:jid/history`.
 - Click-to-WhatsApp (Meta Ads) referral metadata support in `IncomingMessage`: `referral` property and `isReferral(): bool` helper.
+
+
+### Fixed
+- `sendPoll()` sends `options` as an array; GOWA rejected the comma-joined string with a 500.
+- `updateWebhook()` no longer wipes settings it is not given: GOWA replaces the whole configuration, so a `null` secret, event list or TLS flag now keeps the stored value. `''` and `[]` still clear.
+- `Device::isPaired()` counts only `logged_in`; `connected` is also the state while a QR code waits to be scanned.
+- `IncomingMessage::mediaPayload()` reads auto-downloaded media sent as a path string and merges `payload.media_info` (MIME type, voice-note flag).
+
+### Changed
+- Webhook event ids are prefixed with `session_id` (else `device_id`) when the envelope has one, ack ids include the receipt sender, and `message.deleted` uses `deleted_message_id`. Stored ids from earlier versions will not match, so one redelivered event may pass deduplication across the upgrade.
 
 ## [1.6.0] - 2026-09-25
 
