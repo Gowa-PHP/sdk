@@ -356,14 +356,82 @@ final class IncomingMessage
     }
 
     /**
+     * The media object of the message, normalised across GOWA's shapes.
+     *
+     * With WHATSAPP_AUTO_DOWNLOAD_MEDIA (GOWA's default) the media key holds the
+     * stored file path as a string, or {path, caption} when there is a caption.
+     * Without it, the key holds {url, caption}. Fields of payload.media_info
+     * (mime_type, file_name, file_length, ptt, seconds, ...) are added when the
+     * media object does not already carry them.
+     *
      * @return array<string, mixed>
      */
     public function mediaPayload(): array
     {
+        if (! $this->isMedia()) {
+            return [];
+        }
+
         $body = $this->payloadBody();
         $media = $body[$this->type] ?? $this->raw[$this->type] ?? null;
 
-        return is_array($media) ? $media : [];
+        if (is_string($media)) {
+            $media = $media === '' ? [] : ['path' => $media];
+        }
+
+        if (! is_array($media)) {
+            $media = [];
+        }
+
+        return $media + $this->mediaInfo();
+    }
+
+    /**
+     * payload.media_info: metadata GOWA sends for image, video, video note,
+     * audio, document and sticker messages, whether or not media is downloaded.
+     *
+     * @return array<string, mixed>
+     */
+    public function mediaInfo(): array
+    {
+        $info = $this->payloadBody()['media_info'] ?? null;
+
+        return is_array($info) ? $info : [];
+    }
+
+    /**
+     * Path of the file GOWA stored when auto-download is on, relative to GOWA's
+     * base URL (served under /statics).
+     */
+    public function mediaPath(): ?string
+    {
+        $path = $this->mediaPayload()['path'] ?? null;
+
+        return is_string($path) && $path !== '' ? $path : null;
+    }
+
+    /**
+     * Download URL on WhatsApp's CDN, present only when auto-download is off.
+     * The file there is encrypted; fetch it through GOWA instead.
+     */
+    public function mediaUrl(): ?string
+    {
+        $url = $this->mediaPayload()['url'] ?? null;
+
+        return is_string($url) && $url !== '' ? $url : null;
+    }
+
+    public function mediaMimeType(): ?string
+    {
+        $media = $this->mediaPayload();
+        $mime = $media['mime_type'] ?? $media['mimetype'] ?? null;
+
+        return is_string($mime) && $mime !== '' ? $mime : null;
+    }
+
+    public function isVoiceNote(): bool
+    {
+        return $this->type === 'audio' && (bool) ($this->mediaPayload()['ptt'] ?? false);
     }
 
     private function resolveTypePayload(MessageType $type): mixed
