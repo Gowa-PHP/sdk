@@ -634,7 +634,7 @@ class GowaClient
         $body = [
             'phone'      => self::jid($to),
             'question'   => $question,
-            'options'    => implode(',', $options),
+            'options'    => array_values($options),
             'max_answer' => $maxSelections,
         ];
 
