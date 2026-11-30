@@ -118,9 +118,9 @@ final class WebhookEvent implements ArrayAccess
     public function offsetGet(mixed $offset): mixed
     {
         return match ($offset) {
-            'event'    => $this->event,
-            'event_id' => $this->eventId,
-            'data'     => $this->data,
+            'event'      => $this->event,
+            'event_id'   => $this->eventId,
+            'data'       => $this->data,
             'raw'        => $this->raw,
             'device_id'  => $this->deviceId,
             'session_id' => $this->sessionId,

@@ -543,7 +543,7 @@ test('parses message with referral metadata from json string or array', function
 });
 
 test('event ids are scoped to the emitting slot so two devices in one group do not collide', function () {
-    $event = fn (string $session) => [
+    $event = fn(string $session) => [
         'event'      => 'message',
         'device_id'  => '628111@s.whatsapp.net',
         'session_id' => $session,
@@ -560,7 +560,7 @@ test('event ids are scoped to the emitting slot so two devices in one group do n
 });
 
 test('group read receipts from different participants get distinct event ids', function () {
-    $receipt = fn (string $from) => [
+    $receipt = fn(string $from) => [
         'event'   => 'message.ack',
         'payload' => ['ids' => ['M1'], 'receipt_type' => 'read', 'chat_id' => '120363@g.us', 'from' => $from],
     ];

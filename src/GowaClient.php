@@ -125,7 +125,7 @@ class GowaClient
 
         $events = array_values(array_filter(
             array_map('trim', explode(',', (string) ($results['webhook_events'] ?? ''))),
-            static fn (string $event): bool => $event !== '',
+            static fn(string $event): bool => $event !== '',
         ));
 
         return [
